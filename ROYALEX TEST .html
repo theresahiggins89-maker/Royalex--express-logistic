@@ -521,7 +521,7 @@ message.textContent='Connection failed.';
 }
 };
 
-supabase.auth.onAuthStateChange((event,session)=>{
+supabase.auth.onAuthStateChange
 show(session);
 const token=request;
 setTimeout(()=>{
