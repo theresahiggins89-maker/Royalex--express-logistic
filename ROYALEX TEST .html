@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -22,7 +23,7 @@ h3{color:#e5b95e}
 .btn,button{display:inline-block;background:linear-gradient(135deg,#a87828,#f8d88a,#c4933b);color:#080808;padding:15px 25px;border:0;border-radius:7px;font-weight:bold;cursor:pointer;margin:8px}
 section{max-width:1100px;margin:auto;padding:35px 20px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px}
-.card{background:#141414;border:1px solid #735624;border-radius:12px;padding:25px}
+.card{background:#141414;border:1px solid #735624;border-radius:12px;padding:25px;overflow-wrap:anywhere}
 .calculator,.login{max-width:500px;margin:auto}
 input{width:100%;padding:15px;margin:12px 0;background:#080808;color:white;border:1px solid #b88a35;border-radius:7px;font-size:17px}
 output{display:block;color:#e5b95e;font-size:28px;font-weight:bold}
@@ -30,6 +31,9 @@ output{display:block;color:#e5b95e;font-size:28px;font-weight:bold}
 footer{border-top:1px solid #b88a35}
 [hidden]{display:none!important}
 button:disabled{opacity:.5}
+.records{display:grid;gap:12px}
+.record{border-bottom:1px solid #735624;padding:15px 0}
+.record p{margin:5px 0}
 </style>
 </head>
 <body>
@@ -77,7 +81,7 @@ button:disabled{opacity:.5}
 <label for="weight">Package weight (lbs)</label>
 <input id="weight" type="number" min="0.01" step="0.01" required>
 <button>Calculate Total</button>
-<output id="result" aria-live="polite">JMD $0.00</output>
+<output id="result">JMD $0.00</output>
 <p class="notice">Estimated shipping charges only. Additional applicable charges may vary.</p>
 </form>
 </section>
@@ -85,15 +89,25 @@ button:disabled{opacity:.5}
 <h2>USA Warehouse</h2>
 <div class="card">
 <h3>ROYALEX Express Logistics</h3>
-<p>4500 N Hiatus Road<br>Suite 209<br>Sunrise, FL 33351<br>United States</p>
+<p>4500 N Hiatus Road<br>
+Suite 209<br>
+Sunrise, FL 33351<br>
+United States</p>
 <p class="notice">Please wait for your personalized shipping instructions before sending packages.</p>
 </div>
 </section>
+
 <section id="portal">
 <h2>Customer Portal</h2>
 <div class="card login">
 <h3>Welcome to ROYALEX</h3>
-<p class="notice">Portal testing — not yet open for customer registration.</p>
+<p class="notice">Customer portal — testing version.</p>
+
+<div id="authOptions" hidden>
+<button id="showLogin">Sign In</button>
+<button id="showRegister">Register</button>
+</div>
+
 <form id="loginForm">
 <label for="email">Email Address</label>
 <input id="email" type="email" autocomplete="username" required>
@@ -101,13 +115,56 @@ button:disabled{opacity:.5}
 <input id="password" type="password" autocomplete="current-password" required>
 <button id="loginButton" disabled>Sign In</button>
 </form>
+
+<form id="registerForm" hidden>
+<h3>Create Your Account</h3>
+<label for="regName">Full Name</label>
+<input id="regName" required maxlength="150" autocomplete="name">
+<label for="regEmail">Email Address</label>
+<input id="regEmail" type="email" required autocomplete="email">
+<label for="regPhone">Phone Number</label>
+<input id="regPhone" type="tel" required autocomplete="tel">
+<label for="regAddress">Jamaican Address</label>
+<input id="regAddress" required autocomplete="street-address">
+<label for="regPassword">Password</label>
+<input id="regPassword" type="password" minlength="8" autocomplete="new-password" required>
+<button id="registerButton">Create Account</button>
+</form>
+
 <div id="account" hidden>
 <h3>Welcome Back</h3>
 <p id="accountEmail"></p>
+<button id="refreshButton">Refresh Dashboard</button>
 <button id="logoutButton">Sign Out</button>
 </div>
 <p id="message" role="status">Connecting to portal...</p>
 <p id="dashboardStatus" role="status"></p>
+</div>
+</section>
+
+<section id="customerDashboard" hidden>
+<h2>My Customer Dashboard</h2>
+<div class="card">
+<h3 id="customerName"></h3>
+<p>Customer Number</p>
+<output id="customerNumber"></output>
+</div>
+<br>
+<div class="cards" id="customerStats"></div>
+<br>
+<div class="card">
+<h3>My Packages</h3>
+<div class="records" id="packageList"></div>
+</div>
+<br>
+<div class="card">
+<h3>My Invoices</h3>
+<div class="records" id="invoiceList"></div>
+</div>
+<br>
+<div class="card">
+<h3>My Payment Receipts</h3>
+<div class="records" id="receiptList"></div>
 </div>
 </section>
 
@@ -139,6 +196,7 @@ Number.isFinite(w)&&w>0
 <script type="module">
 const $=id=>document.getElementById(id);
 const message=$('message');
+const status=$('dashboardStatus');
 const form=$('loginForm');
 const button=$('loginButton');
 
@@ -150,42 +208,103 @@ const supabase=createClient(
 'sb_publishable_-84HxPQMXK_LSaaSAlr7Fw_FaoDK66P'
 );
 
-let dashboardRequest=0;
+let request=0;
+let currentSession=null;
 
-function clearDashboard(){
-dashboardRequest++;
+const money=(value,currency='JMD')=>
+value==null?'Pending':currency+' $'+Number(value).toLocaleString('en-US',{
+minimumFractionDigits:2,
+maximumFractionDigits:2
+});
+
+function clearDashboards(){
+request++;
 $('ownerDashboard').hidden=true;
-$('ownerStats').replaceChildren();
-$('dashboardStatus').textContent='';
+$('customerDashboard').hidden=true;
+for(const id of ['ownerStats','customerStats','packageList','invoiceList','receiptList']){
+$(id).replaceChildren();
+}
+$('customerName').textContent='';
+$('customerNumber').textContent='';
+status.textContent='';
+}
+
+function stat(container,label,value){
+const card=document.createElement('article');
+card.className='card';
+const heading=document.createElement('h3');
+heading.textContent=label;
+const amount=document.createElement('output');
+amount.textContent=value;
+card.append(heading,amount);
+container.append(card);
+}
+
+function records(container,rows,format){
+container.replaceChildren();
+if(!rows.length){
+container.textContent='No records available yet.';
+return;
+}
+rows.forEach(row=>{
+const item=document.createElement('article');
+item.className='record';
+format(row).forEach((line,index)=>{
+const el=document.createElement(index===0?'h3':'p');
+el.textContent=line;
+item.append(el);
+});
+container.append(item);
+});
 }
 
 function show(session){
-clearDashboard();
+currentSession=session;
+clearDashboards();
 form.hidden=!!session;
+$('registerForm').hidden=true;
+$('authOptions').hidden=!!session;
 $('account').hidden=!session;
 $('accountEmail').textContent=session?.user?.email||'';
 }
 
-async function loadOwnerDashboard(session){
-const request=++dashboardRequest;
-const dashboard=$('ownerDashboard');
-const stats=$('ownerStats');
-dashboard.hidden=true;
-stats.replaceChildren();
-$('dashboardStatus').textContent='';
-
+async function loadDashboard(session){
+const token=++request;
 if(!session)return;
 
+status.textContent='Loading dashboard...';
+
 try{
+const user=session.user;
+
+const {data:staff,error:staffError}=await supabase
+.from('staff')
+.select('role,active')
+.eq('user_id',user.id)
+.maybeSingle();
+
+if(token!==request)return;
+if(staffError)throw staffError;
+
+if(staff){
+if(!staff.active){
+status.textContent='Staff account inactive.';
+return;
+}
+
+if(staff.role!=='owner'){
+status.textContent='Staff account recognized. Staff dashboard is not yet available.';
+return;
+}
+
 const {data,error}=await supabase
 .from('owner_dashboard')
 .select('*')
 .maybeSingle();
 
-if(request!==dashboardRequest)return;
-
+if(token!==request)return;
 if(error)throw error;
-if(!data)return;
+if(!data)throw new Error('Owner access unavailable');
 
 const items=[
 ['Total Customers',data.total_customers],
@@ -194,55 +313,143 @@ const items=[
 ['Total Invoices',data.total_invoices],
 ['Paid Invoices',data.paid_invoices],
 ['Outstanding Invoices',data.outstanding_invoices],
-['Collections (JMD)',data.total_collections_jmd,'JMD'],
-['Expenses (JMD)',data.total_expenses_jmd,'JMD'],
-['Expenses (USD)',data.total_expenses_usd,'USD']
+['Collections (JMD)',money(data.total_collections_jmd)],
+['Expenses (JMD)',money(data.total_expenses_jmd)],
+['Expenses (USD)',money(data.total_expenses_usd,'USD')]
 ];
 
-items.forEach(([label,value,currency])=>{
-const card=document.createElement('article');
-card.className='card';
+$('ownerStats').replaceChildren();
+items.forEach(([label,value])=>stat($('ownerStats'),label,value));
+$('ownerDashboard').hidden=false;
+status.textContent='Owner dashboard loaded successfully.';
+return;
+}
 
-const heading=document.createElement('h3');
-heading.textContent=label;
+let {data:customer,error:customerError}=await supabase
+.from('customers')
+.select('id,customer_number,full_name')
+.eq('user_id',user.id)
+.maybeSingle();
 
-const amount=document.createElement('output');
-amount.textContent=currency
-?currency+' $'+Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
-:Number(value).toLocaleString('en-US');
+if(token!==request)return;
+if(customerError)throw customerError;
 
-card.append(heading,amount);
-stats.append(card);
+if(!customer){
+const metadata=user.user_metadata||{};
+
+if(!metadata.full_name||!metadata.phone||!metadata.address){
+status.textContent='Customer profile incomplete. Please contact ROYALEX support.';
+return;
+}
+
+const {error:insertError}=await supabase
+.from('customers')
+.insert({
+user_id:user.id,
+full_name:metadata.full_name,
+email:user.email,
+phone:metadata.phone,
+address:metadata.address
 });
 
-dashboard.hidden=false;
-$('dashboardStatus').textContent='Owner dashboard loaded successfully.';
-}catch(error){
-if(request!==dashboardRequest)return;
-console.error('Dashboard unavailable',error);
-$('dashboardStatus').textContent='Dashboard unavailable. Please try again.';
-}
-}
+if(token!==request)return;
+if(insertError&&insertError.code!=='23505')throw insertError;
 
-const {data,error}=await supabase.auth.getSession();
+const {data,error}=await supabase
+.from('customers')
+.select('id,customer_number,full_name')
+.eq('user_id',user.id)
+.single();
+
+if(token!==request)return;
 if(error)throw error;
+customer=data;
+}
 
-show(data.session);
+const [dashboard,packages,invoices,receipts]=await Promise.all([
+supabase.from('customer_dashboard')
+.select('*')
+.eq('customer_id',customer.id)
+.maybeSingle(),
 
-supabase.auth.onAuthStateChange((event,session)=>{
-show(session);
-const request=dashboardRequest;
-setTimeout(()=>{
-if(request===dashboardRequest)loadOwnerDashboard(session);
-},0);
-});
+supabase.from('packages')
+.select('tracking_number,description,weight_lbs,status,total_charge')
+.eq('customer_id',customer.id)
+.order('created_at',{ascending:false}),
 
-button.disabled=false;
-message.textContent=data.session
-?'Signed in.'
-:'Please sign in to your account.';
+supabase.from('invoice_balances')
+.select('*')
+.eq('customer_id',customer.id)
+.order('created_at',{ascending:false}),
 
-loadOwnerDashboard(data.session);
+supabase.from('payment_receipts')
+.select('*')
+.eq('customer_number',customer.customer_number)
+.order('payment_date',{ascending:false})
+]);
+
+if(token!==request)return;
+
+for(const response of [dashboard,packages,invoices,receipts]){
+if(response.error)throw response.error;
+}
+
+$('customerName').textContent='Welcome, '+customer.full_name;
+$('customerNumber').textContent=customer.customer_number;
+
+const stats=dashboard.data||{};
+$('customerStats').replaceChildren();
+
+stat($('customerStats'),'Total Packages',stats.total_packages??packages.data.length);
+stat($('customerStats'),'Paid Invoices',stats.paid_invoices??0);
+stat($('customerStats'),'Outstanding Invoices',stats.outstanding_invoices??0);
+
+records($('packageList'),packages.data,p=>[
+p.tracking_number,
+'Description: '+(p.description||'Package'),
+'Status: '+p.status,
+'Weight: '+(p.weight_lbs==null?'Pending':p.weight_lbs+' lbs'),
+'Shipping charge: '+money(p.total_charge)
+]);
+
+records($('invoiceList'),invoices.data,i=>[
+'Invoice #'+i.invoice_number,
+'Tracking: '+i.tracking_number,
+'Total: '+money(i.invoice_total,i.currency),
+'Paid: '+money(i.amount_paid,i.currency),
+'Balance: '+money(i.outstanding_balance,i.currency),
+'Status: '+i.payment_status
+]);
+
+records($('receiptList'),receipts.data,r=>[
+'Receipt #'+r.receipt_number,
+'Invoice #'+r.invoice_number,
+'Amount: '+money(r.amount_received,r.currency),
+'Method: '+r.payment_method,
+'Date: '+new Date(r.payment_date).toLocaleDateString()
+]);
+
+$('customerDashboard').hidden=false;
+status.textContent='Customer dashboard loaded successfully.';
+
+}catch(error){
+if(token!==request)return;
+console.error(error);
+status.textContent='Dashboard unavailable. Please refresh or contact support.';
+}
+}
+
+$('showLogin').onclick=()=>{
+form.hidden=false;
+$('registerForm').hidden=true;
+message.textContent='Please sign in.';
+};
+
+$('showRegister').onclick=()=>{
+form.hidden=true;
+$('registerForm').hidden=false;
+message.textContent='Create your customer account.';
+};
 
 form.addEventListener('submit',async e=>{
 e.preventDefault();
@@ -256,9 +463,8 @@ password:$('password').value
 });
 
 message.textContent=error
-?'Unable to sign in. Check your credentials.'
+?'Unable to sign in. Check your credentials and email confirmation.'
 :'Login successful!';
-
 }catch{
 message.textContent='Connection failed.';
 }finally{
@@ -267,7 +473,45 @@ button.disabled=false;
 }
 });
 
-$('logoutButton').addEventListener('click',async()=>{
+$('registerForm').addEventListener('submit',async e=>{
+e.preventDefault();
+$('registerButton').disabled=true;
+message.textContent='Creating your account...';
+
+try{
+const {data,error}=await supabase.auth.signUp({
+email:$('regEmail').value.trim().toLowerCase(),
+password:$('regPassword').value,
+options:{
+data:{
+full_name:$('regName').value.trim(),
+phone:$('regPhone').value.trim(),
+address:$('regAddress').value.trim()
+}
+}
+});
+
+if(error)throw error;
+
+message.textContent=data.session
+?'Account created successfully.'
+:'Check your email for a confirmation link, then sign in.';
+
+$('registerForm').reset();
+}catch(error){
+message.textContent='Registration failed. '+error.message;
+}finally{
+$('regPassword').value='';
+$('registerButton').disabled=false;
+}
+});
+
+$('refreshButton').onclick=()=>{
+clearDashboards();
+loadDashboard(currentSession);
+};
+
+$('logoutButton').onclick=async()=>{
 try{
 const {error}=await supabase.auth.signOut();
 message.textContent=error
@@ -276,9 +520,26 @@ message.textContent=error
 }catch{
 message.textContent='Connection failed.';
 }
+};
+
+supabase.auth.onAuthStateChange((event,session)=>{
+show(session);
+const token=request;
+setTimeout(()=>{
+if(token===request)loadDashboard(session);
+},0);
 });
 
-}catch{
+const {data,error}=await supabase.auth.getSession();
+if(error)throw error;
+
+show(data.session);
+button.disabled=false;
+message.textContent=data.session?'Signed in.':'Sign in or create an account.';
+loadDashboard(data.session);
+
+}catch(error){
+console.error(error);
 message.textContent='Portal unavailable. Please try again later.';
 }
 </script>
