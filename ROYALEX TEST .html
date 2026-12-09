@@ -522,6 +522,20 @@ message.textContent='Connection failed.';
 };
 
 supabase.auth.onAuthStateChange((event, session) => {
+if(event === 'PASSWORD_RECOVERY'){
+setTimeout(async()=>{
+const password=prompt('Enter a new password (at least 8 characters)');
+if(!password || password.length<8){
+message.textContent='Password reset incomplete. Request a new recovery link.';
+return;
+}
+const {error}=await supabase.auth.updateUser({password});
+message.textContent=error
+?'Password reset failed. '+error.message
+:'Password updated successfully!';
+},0);
+return;
+}
 show(session);
 const token=request;
 setTimeout(()=>{
